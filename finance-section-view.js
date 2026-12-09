@@ -69,6 +69,7 @@
         onInsuranceFundMoveRow,
         onInsuranceFundDuplicateRow,
         onInsuranceFundClearRows,
+        onInsuranceIncludeInTotalAssetsChange,
         fundCurrencyOptions,
         chartPalette,
         fundAccentColor
@@ -429,6 +430,7 @@
                                     onInsuranceFundMoveRow={onInsuranceFundMoveRow}
                                     onInsuranceFundDuplicateRow={onInsuranceFundDuplicateRow}
                                     onInsuranceFundClearRows={onInsuranceFundClearRows}
+                                    onInsuranceIncludeInTotalAssetsChange={onInsuranceIncludeInTotalAssetsChange}
                                     fundCurrencyOptions={fundCurrencyOptions}
                                     chartPalette={chartPalette}
                                     fundAccentColor={fundAccentColor}

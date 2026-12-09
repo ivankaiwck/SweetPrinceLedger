@@ -15,6 +15,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <script src="./constants.js"></script>
     <script src="./utils.js"></script>
+    <script src="./insurance-policy-summary.js"></script>
     <script src="./market-api.js"></script>
     <script src="./data-utils.js"></script>
     <script src="./report-export.js"></script>
@@ -125,6 +126,14 @@
         } = window.APP_UTILS || {};
         if (!polarToCartesian || !describeArc || !parseStorage || !sanitizeCurrencyRates || !toDateKey || !parseDateKey || !sanitizeCashflowEntries || !ensureJsPdfReady || !ensureHtml2CanvasReady) {
             throw new Error('utils.js is missing or incomplete.');
+        }
+        const {
+            getAssetIncludedValueOrig,
+            resolveInsuranceInclusion,
+            resolveInsuranceValueBasis
+        } = window.APP_INSURANCE_POLICY_SUMMARY || {};
+        if (!getAssetIncludedValueOrig || !resolveInsuranceInclusion || !resolveInsuranceValueBasis) {
+            throw new Error('insurance-policy-summary.js is missing or incomplete.');
         }
 
         const {
@@ -1347,7 +1356,7 @@
                 };
 
                 assets.forEach(asset => {
-                    const marketValueHKD = toHKD(asset.quantity * asset.currentPrice, asset.currency);
+                    const marketValueHKD = toHKD(getAssetIncludedValueOrig(asset), asset.currency);
                     categoryBreakdownHKD[asset.category] = (categoryBreakdownHKD[asset.category] || 0) + marketValueHKD;
                     if (asset.category === 'INVEST') {
                         investSubtypeHKD[asset.subtype] = (investSubtypeHKD[asset.subtype] || 0) + marketValueHKD;
@@ -1471,13 +1480,13 @@
                                     const bAccumulation = Math.abs(getAssetAccumulationHKD(b));
                                     if (bAccumulation !== aAccumulation) return bAccumulation - aAccumulation;
                                 }
-                                const aValue = Math.abs(toHKD(a.quantity * a.currentPrice, a.currency));
-                                const bValue = Math.abs(toHKD(b.quantity * b.currentPrice, b.currency));
+                                const aValue = Math.abs(toHKD(getAssetIncludedValueOrig(a), a.currency));
+                                const bValue = Math.abs(toHKD(getAssetIncludedValueOrig(b), b.currency));
                                 return bValue - aValue;
                             });
 
                             const accountTotalHKD = sortedItems.reduce((sum, item) => {
-                                return sum + Math.abs(toHKD(item.quantity * item.currentPrice, item.currency));
+                                return sum + Math.abs(toHKD(getAssetIncludedValueOrig(item), item.currency));
                             }, 0);
                             const accountAccumulationTotalHKD = sortedItems.reduce((sum, item) => {
                                 return sum + Math.abs(getAssetAccumulationHKD(item));
@@ -1597,7 +1606,7 @@
                     const key = category === 'LIQUID'
                         ? (item.currency || 'N/A')
                         : (item.subtype || '其他');
-                    const amountHKD = Math.abs(toHKD(item.quantity * item.currentPrice, item.currency));
+                    const amountHKD = Math.abs(toHKD(getAssetIncludedValueOrig(item), item.currency));
                     groupMap[key] = (groupMap[key] || 0) + amountHKD;
                 });
 
@@ -1611,7 +1620,10 @@
                         return String(a[0]).localeCompare(String(b[0]), 'zh-Hant', { sensitivity: 'base', numeric: true });
                     });
 
-                const rows = sortedEntries.map(([label, valueHKD], idx) => ({
+                const visibleEntries = category === 'INSURANCE'
+                    ? sortedEntries.filter(([, valueHKD]) => valueHKD > 0)
+                    : sortedEntries;
+                const rows = visibleEntries.map(([label, valueHKD], idx) => ({
                     label: translate(label),
                     valueHKD,
                     amount: fromHKD(valueHKD, displayCurrency),
@@ -1637,6 +1649,38 @@
                 };
             }, [assets, selectedMixCategory, displayCurrency, currencyRates, detailMixPalette, pageLanguage, dictionary]);
 
+            const insuranceOverviewSplit = useMemo(() => {
+                const policies = assets.filter(item => item && item.category === 'INSURANCE');
+                const included = [];
+                const excluded = [];
+                policies.forEach(asset => {
+                    const inclusion = resolveInsuranceInclusion(asset);
+                    const basis = resolveInsuranceValueBasis(asset);
+                    const recordHKD = basis.filled ? Math.abs(toHKD(basis.amount, asset.currency)) : 0;
+                    const row = {
+                        id: asset.id,
+                        name: (asset.name || '').trim() || asset.subtype || '',
+                        subtype: asset.subtype || '',
+                        explicit: inclusion.explicit,
+                        filled: basis.filled,
+                        basisKey: basis.basisKey,
+                        amountHKD: inclusion.included ? recordHKD : 0,
+                        amount: fromHKD(inclusion.included ? recordHKD : 0, displayCurrency),
+                        recordAmount: fromHKD(recordHKD, displayCurrency)
+                    };
+                    if (inclusion.included) included.push(row);
+                    else excluded.push(row);
+                });
+                included.sort((a, b) => b.amountHKD - a.amountHKD || String(a.name).localeCompare(String(b.name), 'zh-Hant'));
+                excluded.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hant'));
+                const includedHKD = included.reduce((sum, row) => sum + row.amountHKD, 0);
+                return {
+                    included,
+                    excluded,
+                    includedTotal: fromHKD(includedHKD, displayCurrency)
+                };
+            }, [assets, displayCurrency, currencyRates]);
+
             const accountStats = useMemo(() => {
                 const category = selectedStatsCategory;
                 const categoryAssets = assets.filter(item => item.category === category);
@@ -1657,7 +1701,7 @@
                     accountNames.forEach(accountName => {
                         const accountItems = accountMap[accountName] || [];
                         const valueDisplay = accountItems.reduce((sum, item) => {
-                            return sum + fromHKD(toHKD(item.quantity * item.currentPrice, item.currency), displayCurrency);
+                            return sum + fromHKD(toHKD(getAssetIncludedValueOrig(item), item.currency), displayCurrency);
                         }, 0);
                         grouped[`ACC:${accountName}`] = {
                             key: `ACC:${accountName}`,
@@ -1688,7 +1732,7 @@
                         }
 
                         grouped[key].quantity += Number(item.quantity || 0);
-                        grouped[key].valueDisplay += fromHKD(toHKD(item.quantity * item.currentPrice, item.currency), displayCurrency);
+                        grouped[key].valueDisplay += fromHKD(toHKD(getAssetIncludedValueOrig(item), item.currency), displayCurrency);
                         grouped[key].members.push(item);
                     });
                 }
@@ -3705,6 +3749,15 @@
                 setIsModalOpen(true);
             };
 
+            const handleInsuranceIncludeInTotalAssetsChange = (assetId, included) => {
+                const nextFlag = included ? 'yes' : 'no';
+                setAssets(prev => prev.map(asset => {
+                    if (!asset || asset.id !== assetId || asset.category !== 'INSURANCE') return asset;
+                    if (asset.insuranceIncludeInTotalAssets === nextFlag) return asset;
+                    return { ...asset, insuranceIncludeInTotalAssets: nextFlag };
+                }));
+            };
+
             const loadInsurancePartialWithdrawalRecordForEdit = (recordId) => {
                 if (!recordId || !editingId) return;
                 const targetEntry = cashflowEntries.find(entry => (
@@ -5052,6 +5105,7 @@
                         setSelectedMixCategory={setSelectedMixCategory}
                         selectedMixItemStyle={selectedMixItemStyle}
                         detailMix={detailMix}
+                        insuranceOverviewSplit={insuranceOverviewSplit}
                         detailDonutCenterCardStyle={detailDonutCenterCardStyle}
                         isPrivacyMode={isPrivacyMode}
                         togglePrivacyMode={() => setIsPrivacyMode(prev => !prev)}
@@ -5128,6 +5182,7 @@
                         onInsuranceFundMoveRow={handleInsuranceFundMoveRow}
                         onInsuranceFundDuplicateRow={handleInsuranceFundDuplicateRow}
                         onInsuranceFundClearRows={handleInsuranceFundClearRows}
+                        onInsuranceIncludeInTotalAssetsChange={handleInsuranceIncludeInTotalAssetsChange}
                         fundCurrencyOptions={orderedCurrencies}
                         chartPalette={detailMixPalette}
                         fundAccentColor={getThemeTokenByTheme('--primary', '#8B5CF6')}
@@ -5187,6 +5242,7 @@
                             onInsuranceFundMoveRow={handleInsuranceFundMoveRow}
                             onInsuranceFundDuplicateRow={handleInsuranceFundDuplicateRow}
                             onInsuranceFundClearRows={handleInsuranceFundClearRows}
+                            onInsuranceIncludeInTotalAssetsChange={handleInsuranceIncludeInTotalAssetsChange}
                             fundCurrencyOptions={orderedCurrencies}
                             chartPalette={detailMixPalette}
                             liquidAssetLabelById={liquidAssetLabelById}

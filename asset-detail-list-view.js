@@ -196,6 +196,150 @@
             });
     };
     const PAID_OFF_BADGE_CLASS = 'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-black bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200';
+    const insuranceSummaryApi = () => window.APP_INSURANCE_POLICY_SUMMARY;
+
+    const InsurancePolicyFacts = ({
+        item,
+        tByLang,
+        formatAmount,
+        displayCurrency,
+        toHKD,
+        fromHKD,
+        onToggle,
+        compact = false
+    }) => {
+        const api = insuranceSummaryApi();
+        if (!api || !item) return null;
+        const inclusion = api.resolveInsuranceInclusion(item);
+        const basis = api.resolveInsuranceValueBasis(item);
+        const paid = api.resolveDisplayedPremiumPaidCount(item);
+        const nextBillingDateKey = api.getNextInsuranceBillingDateKey(item);
+        const premiumAmount = Number(item.premiumAmount || 0);
+        const paidTotal = premiumAmount * paid.count;
+        const countedDisplay = fromHKD(toHKD(basis.filled ? basis.amount : 0, item.currency), displayCurrency);
+        const missingLabel = tByLang('未填', 'Not filled', '未入力');
+        const frequencyLabel = item.premiumFrequency === 'single'
+            ? tByLang('一次性', 'one-time', '単発')
+            : (item.premiumFrequency === 'yearly' ? tByLang('每年', 'yearly', '毎年') : tByLang('每月', 'monthly', '毎月'));
+        const paymentDay = Number(item.insurancePaymentDay || 0);
+        const hasPaymentDay = Number.isInteger(paymentDay) && paymentDay >= 1 && paymentDay <= 31;
+        const debitLabel = item.premiumFrequency === 'single'
+            ? (item.insuranceStartDate || missingLabel)
+            : (hasPaymentDay ? tByLang(`${paymentDay} 號`, `${paymentDay}`, `${paymentDay}日`) : missingLabel);
+        const fullyPaid = paid.termCap > 0 && paid.count >= paid.termCap;
+        const nextLabel = fullyPaid
+            ? tByLang('已繳清', 'Paid off', '払込完了')
+            : (nextBillingDateKey || missingLabel);
+        const basisLabel = api.describeInsuranceBasis(inclusion.included && basis.filled ? basis.basisKey : (inclusion.included ? 'unfilled' : 'excluded'), tByLang);
+        const choiceLabel = inclusion.explicit
+            ? tByLang('已選擇', 'Chosen', '選択済み')
+            : (inclusion.included
+                ? tByLang('預設：人壽／儲蓄／投資相連計入', 'Default: life, savings and investment-linked are included', '既定：生命・貯蓄・投資型は含める')
+                : (inclusion.kind === 'protection'
+                    ? tByLang('預設：保障型不計入', 'Default: protection policies are excluded', '既定：保障型は除外')
+                    : tByLang('預設不計入', 'Excluded by default', '既定で除外')));
+        const formatMoney = (amount) => {
+            const displayAmount = fromHKD(toHKD(amount, item.currency), displayCurrency);
+            const sameCurrency = (item.currency || displayCurrency) === displayCurrency;
+            return sameCurrency
+                ? `${formatAmount(displayAmount)} ${displayCurrency}`
+                : `${formatAmount(displayAmount)} ${displayCurrency}（${formatAmount(amount)} ${item.currency}）`;
+        };
+        const toggleButton = typeof onToggle === 'function' ? (
+            <button
+                type="button"
+                onClick={(event) => {
+                    event.stopPropagation();
+                    event.preventDefault();
+                    onToggle(item.id, !inclusion.included);
+                }}
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ring-1 ${inclusion.included ? 'bg-white text-slate-600 ring-slate-200' : 'bg-emerald-50 text-emerald-700 ring-emerald-200'}`}
+            >
+                {inclusion.included ? tByLang('改為不計入', 'Exclude', '除外する') : tByLang('改為計入', 'Include', '含める')}
+            </button>
+        ) : null;
+
+        if (compact) {
+            return (
+                <div>
+                    <div className={`font-bold ${inclusion.included && basis.filled ? 'text-emerald-700' : 'text-slate-500'}`}>
+                        {inclusion.included
+                            ? (basis.filled ? `${formatAmount(countedDisplay)} ${displayCurrency}` : missingLabel)
+                            : tByLang('不計入', 'Excluded', '対象外')}
+                    </div>
+                    <div className="text-[10px] text-slate-400">{tByLang('依據', 'Basis', '根拠')}：{basisLabel}</div>
+                </div>
+            );
+        }
+
+        return (
+            <div className="rounded-lg border border-slate-100 bg-slate-50/80 p-2 space-y-1 text-[11px] font-bold text-slate-600">
+                <div className="flex items-center justify-between gap-2">
+                    <div>
+                        {tByLang('計入總資產', 'Include in total assets', '総資産に含める')}：{inclusion.included ? tByLang('是', 'Yes', 'はい') : tByLang('否', 'No', 'いいえ')}
+                        <span className="text-slate-400"> · {choiceLabel}</span>
+                    </div>
+                    {toggleButton}
+                </div>
+                <div>
+                    {tByLang('計入金額', 'Included amount', '計上額')}：
+                    {inclusion.included
+                        ? (basis.filled ? formatMoney(basis.amount) : missingLabel)
+                        : tByLang('不計入', 'Excluded', '対象外')}
+                    <span className="text-slate-400"> · {tByLang('依據', 'Basis', '根拠')}：{basisLabel}</span>
+                </div>
+                <div>
+                    {tByLang('已繳總額', 'Total paid', '払込総額')}：{formatMoney(paidTotal)}
+                    <span className="text-slate-400">
+                        {' · '}
+                        {tByLang(
+                            `每期保費 ${formatAmount(premiumAmount)} ${item.currency} × 已繳 ${paid.count} 期`,
+                            `Premium ${formatAmount(premiumAmount)} ${item.currency} × ${paid.count} terms`,
+                            `各期保険料 ${formatAmount(premiumAmount)} ${item.currency} × 支払済 ${paid.count} 期`
+                        )}
+                    </span>
+                </div>
+                {paid.differs && (
+                    <div className="text-amber-700">
+                        {tByLang(
+                            `帳面已繳 ${paid.storedCount} 期，按日期推算 ${paid.count} 期。畫面顯示日期推算，不會自動改寫帳面。`,
+                            `Saved paid terms: ${paid.storedCount}. Date-based count: ${paid.count}. The screen shows the date-based count and does not rewrite the saved value.`,
+                            `保存済みは ${paid.storedCount} 期、日付計算は ${paid.count} 期。画面は日付計算を表示し、保存値は自動では書き換えません。`
+                        )}
+                    </div>
+                )}
+                <div>
+                    {tByLang('繳費', 'Premium', '払込')}：{frequencyLabel}
+                    {' · '}
+                    {tByLang('扣款日', 'Debit day', '引落日')} {debitLabel}
+                    {' · '}
+                    {tByLang('下期', 'Next', '次回')} {nextLabel}
+                </div>
+                <div>{tByLang('保額', 'Coverage', '保険金額')}：{basis.coverageFilled ? formatMoney(basis.coverageAmount) : missingLabel}</div>
+                <div>{tByLang('已繳保費', 'Paid premium', '払込保険料')}：{formatMoney(paidTotal)}</div>
+                <div>
+                    {tByLang('現金價值', 'Cash value', '現金価値')}：{basis.cashValueFilled ? formatMoney(basis.cashValueAmount) : missingLabel}
+                    {basis.cashValueFilled && (basis.guaranteedCashValue > 0 || basis.nonGuaranteedCashValue > 0) && (
+                        <span className="text-slate-400">
+                            {' · '}
+                            {tByLang('保證', 'Guaranteed', '保証')} {formatAmount(basis.guaranteedCashValue)}
+                            {' + '}
+                            {tByLang('非保證', 'Non-guaranteed', '非保証')} {formatAmount(basis.nonGuaranteedCashValue)} {item.currency}
+                        </span>
+                    )}
+                </div>
+                <div>{tByLang('退保價值', 'Surrender value', '解約返戻金')}：{missingLabel}</div>
+                <div>{tByLang('保單價值', 'Policy value', '保険価値')}：{basis.policyValueFilled ? formatMoney(basis.policyValue) : missingLabel}</div>
+                {(basis.lifeAccumulation > 0 || basis.investAccumulation > 0) && (
+                    <div className="text-slate-400">
+                        {tByLang('積存餘額', 'Accumulation balance', '積立残高')}：{formatMoney(basis.lifeAccumulation || basis.investAccumulation)}
+                        {' · '}
+                        {tByLang('不另加進計入金額', 'Not added again on top of the included amount', '計上額には重ねて加算しない')}
+                    </div>
+                )}
+            </div>
+        );
+    };
 
     const InvestmentFundManagerSection = ({
         item,
@@ -394,7 +538,7 @@
                             <div className="text-[11px] font-bold theme-text-sub space-y-1">
                                 <div>{tByLang('基金數量', 'Fund Count', 'ファンド数')}：{investmentFundRows.length}</div>
                                 <div>{tByLang('保費總額', 'Total Premium', '総保険料')}：{formatAmount(totalPremiumValue)} {globalCurrency}</div>
-                                <div>{tByLang('保單價值', 'Policy Value', '保単価値')}：{formatAmount(totalMarketValue)} {globalCurrency}</div>
+                                <div>{tByLang('基金市值', 'Fund Market Value', 'ファンド時価')}：{formatAmount(totalMarketValue)} {globalCurrency}</div>
                                 {fundBalanceByCurrencyText && (
                                     <div className="text-[10px]">{fundBalanceByCurrencyText}</div>
                                 )}
@@ -415,7 +559,7 @@
                                     <div className="theme-text-main text-[11px]">{formatAmount(totalPremiumValue)} {globalCurrency}</div>
                                 </div>
                                 <div className="rounded-md border border-slate-200 bg-white/80 px-2 py-1.5">
-                                    <div className="theme-text-sub">{tByLang('保單價值', 'Policy Value', '保単価値')}</div>
+                                    <div className="theme-text-sub">{tByLang('基金市值', 'Fund Market Value', 'ファンド時価')}</div>
                                     <div className={`text-[11px] ${totalPnlClass}`}>{formatAmount(totalMarketValue)} {globalCurrency}</div>
                                 </div>
                                 <div className="rounded-md border border-slate-200 bg-white/80 px-2 py-1.5">
@@ -768,6 +912,7 @@
         onInsuranceFundMoveRow,
         onInsuranceFundDuplicateRow,
         onInsuranceFundClearRows,
+        onInsuranceIncludeInTotalAssetsChange,
         fundCurrencyOptions,
         chartPalette,
         fundAccentColor,
@@ -818,19 +963,9 @@
                 const investmentStrategyNote = (item.insuranceInvestmentStrategyNote || '').trim();
                 const insuranceCoverageAmount = Number(item.insuranceCoverageAmount || 0);
                 const insuranceCoverageDisplay = fromHKD(toHKD(insuranceCoverageAmount, item.currency), displayCurrency);
-                const manualPremiumPaidCount = Number(item.premiumPaidCount || 0);
-                const autoPremiumPaidCount = Number(insuranceAutoPaidCountByAssetId?.[item.id] || 0);
-                const premiumPaymentYearsRaw = Number(item.insurancePremiumPaymentYears || 0);
-                const premiumPaymentYears = Number.isFinite(premiumPaymentYearsRaw) && premiumPaymentYearsRaw > 0
-                    ? Math.floor(premiumPaymentYearsRaw)
-                    : 0;
-                const premiumTermsPerYear = resolvePremiumTermsPerYear(item.premiumFrequency);
-                const premiumTotalTermsRaw = Number(item.insurancePremiumTotalTerms || 0);
-                const premiumTermCap = premiumTotalTermsRaw > 0
-                    ? Math.floor(premiumTotalTermsRaw)
-                    : (premiumPaymentYears > 0 ? premiumPaymentYears * premiumTermsPerYear : 0);
-                const paidCountRaw = Math.max(manualPremiumPaidCount, autoPremiumPaidCount);
-                const effectivePremiumPaidCount = premiumTermCap > 0 ? Math.min(paidCountRaw, premiumTermCap) : paidCountRaw;
+                const premiumPaidPreview = insuranceSummaryApi().resolveDisplayedPremiumPaidCount(item);
+                const effectivePremiumPaidCount = premiumPaidPreview.count;
+                const premiumTermCap = premiumPaidPreview.termCap;
                 const premiumAmount = Number(item.premiumAmount || 0);
                 const premiumTotalAmount = premiumAmount * effectivePremiumPaidCount;
                 const premiumTotalHKD = toHKD(premiumTotalAmount, item.currency || 'HKD');
@@ -874,80 +1009,39 @@
                                 <div className="font-black text-slate-800">{translate(item.name || '')}</div>
                                 <div className="text-[10px] text-slate-400 font-bold">{translate(CATEGORIES[item.category].label)} / {translate(item.subtype)}</div>
                             </div>
-                            <div className={`text-base font-black ${highlightClass}`}>
-                                {amountPrefix}{formatAmount(isInvestmentLinkedLifeSubtype ? investmentAccountBalanceDisplay : mktValDisplay)} {displayCurrency}
+                            <div className={`text-right ${isInsuranceCategory ? '' : highlightClass}`}>
+                                {isInsuranceCategory ? (
+                                    <InsurancePolicyFacts
+                                        item={item}
+                                        tByLang={tByLang}
+                                        formatAmount={formatAmount}
+                                        displayCurrency={displayCurrency}
+                                        toHKD={toHKD}
+                                        fromHKD={fromHKD}
+                                        compact
+                                    />
+                                ) : (
+                                    <div className="text-base font-black">
+                                        {amountPrefix}{formatAmount(mktValDisplay)} {displayCurrency}
+                                    </div>
+                                )}
                             </div>
                         </div>
                         {isInsuranceCategory && (
-                            <div className="text-xs text-slate-500 font-bold">
-                                {isHealthInsurance
-                                    ? <>
-                                        <span className="text-amber-700">保費 {formatAmount(item.premiumAmount || 0)} {item.currency}</span>
-                                        <span>
-                                            {isPolicyFullyPaid
-                                                ? ''
-                                                : tByLang(
-                                                    item.premiumFrequency === 'single'
-                                                        ? ` · 一次性 · 扣款日 ${item.insuranceStartDate || '--'}`
-                                                        : ` · ${premiumCycleLabel} · 扣款日 ${insuranceHasPaymentDay ? `${insurancePaymentDay} 號` : '--'} · 下期 ${nextBillingDateKey || '--'}`,
-                                                    item.premiumFrequency === 'single'
-                                                        ? ` · one-time · Debit Date ${item.insuranceStartDate || '--'}`
-                                                        : ` · ${premiumCycleLabel} · Debit Day ${insuranceHasPaymentDay ? `${insurancePaymentDay}` : '--'} · Next ${nextBillingDateKey || '--'}`,
-                                                    item.premiumFrequency === 'single'
-                                                        ? ` ・単発 ・引落日 ${item.insuranceStartDate || '--'}`
-                                                        : ` ・${premiumCycleLabel} ・引落日 ${insuranceHasPaymentDay ? `${insurancePaymentDay}日` : '--'} ・次回 ${nextBillingDateKey || '--'}`
-                                                )}
-                                        </span>
-                                        {isPolicyFullyPaid && (
-                                            <span className={`ml-1 ${PAID_OFF_BADGE_CLASS}`}>{tByLang('保費全部繳清', 'Paid Off', '払込完了')}</span>
-                                        )}
-                                    </>
-                                    : isInvestmentLinkedLifeSubtype
-                                        ? <span className="text-indigo-700">{tByLang(
-                                            `保費總額 ${formatAmount(fromHKD(premiumTotalHKD, displayCurrency))} ${displayCurrency} · 基金加總 ${fundBalanceByCurrencyText || '--'} · 盈虧 ${investmentAccountPnlDisplay >= 0 ? '+' : ''}${formatAmount(investmentAccountPnlDisplay)} ${displayCurrency}`,
-                                            `Total Premium ${formatAmount(fromHKD(premiumTotalHKD, displayCurrency))} ${displayCurrency} · Total Funds ${fundBalanceByCurrencyText || '--'} · P/L ${investmentAccountPnlDisplay >= 0 ? '+' : ''}${formatAmount(investmentAccountPnlDisplay)} ${displayCurrency}`,
-                                            `総保険料 ${formatAmount(fromHKD(premiumTotalHKD, displayCurrency))} ${displayCurrency} ・ファンド合計 ${fundBalanceByCurrencyText || '--'} ・損益 ${investmentAccountPnlDisplay >= 0 ? '+' : ''}${formatAmount(investmentAccountPnlDisplay)} ${displayCurrency}`
-                                        )}</span>
-                                    : isLifeInsurance
-                                        ? <span className="text-indigo-700">{tByLang(
-                                            isPolicyFullyPaid
-                                                ? `保費 ${formatAmount(item.premiumAmount || 0)} ${item.currency} · 已派發 ${distributionPaidYears} 年`
-                                                : `保費 ${formatAmount(item.premiumAmount || 0)} ${item.currency} · 已繳 ${effectivePremiumPaidCount}${premiumTermCap > 0 ? `/${premiumTermCap}` : ''} 期 · 已派發 ${distributionPaidYears} 年`,
-                                            isPolicyFullyPaid
-                                                ? `Premium ${formatAmount(item.premiumAmount || 0)} ${item.currency} · Distributed ${distributionPaidYears} years`
-                                                : `Premium ${formatAmount(item.premiumAmount || 0)} ${item.currency} · Paid ${effectivePremiumPaidCount}${premiumTermCap > 0 ? `/${premiumTermCap}` : ''} terms · Distributed ${distributionPaidYears} years`,
-                                            isPolicyFullyPaid
-                                                ? `保険料 ${formatAmount(item.premiumAmount || 0)} ${item.currency} ・配当 ${distributionPaidYears} 年`
-                                                : `保険料 ${formatAmount(item.premiumAmount || 0)} ${item.currency} ・支払済 ${effectivePremiumPaidCount}${premiumTermCap > 0 ? `/${premiumTermCap}` : ''} 期 ・配当 ${distributionPaidYears} 年`
-                                        )}</span>
-                                        : isLinkedInsurance
-                                            ? tByLang(
-                                                `保單市值 ${formatAmount(mktValDisplay)} ${displayCurrency} · 數量 ${formatAmount(item.quantity || 0)}`,
-                                                `Policy Value ${formatAmount(mktValDisplay)} ${displayCurrency} · Units ${formatAmount(item.quantity || 0)}`,
-                                                `保単価値 ${formatAmount(mktValDisplay)} ${displayCurrency} ・数量 ${formatAmount(item.quantity || 0)}`
-                                            )
-                                            : <span className="text-amber-700">保費 {formatAmount(item.premiumAmount || 0)} {item.currency}</span>}
-                                {isLifeInsurance && isPolicyFullyPaid && (
-                                    <span className={`ml-1 ${PAID_OFF_BADGE_CLASS}`}>{tByLang('保費全部繳清', 'Paid Off', '払込完了')}</span>
-                                )}
-                            </div>
+                            <InsurancePolicyFacts
+                                item={item}
+                                tByLang={tByLang}
+                                formatAmount={formatAmount}
+                                displayCurrency={displayCurrency}
+                                toHKD={toHKD}
+                                fromHKD={fromHKD}
+                                onToggle={onInsuranceIncludeInTotalAssetsChange}
+                            />
                         )}
-                        {isHealthInsurance && insuranceCoverageAmount > 0 && (
-                            <div className="text-xs text-slate-500 font-bold">
-                                <span className="text-amber-700">名義金額 {formatAmount(insuranceCoverageDisplay)} {displayCurrency}</span>
-                                <span className="text-[10px] text-amber-600">（{formatAmount(insuranceCoverageAmount)} {item.currency}）</span>
-                            </div>
+                        {isPolicyFullyPaid && isInsuranceCategory && (
+                            <div className="text-xs"><span className={PAID_OFF_BADGE_CLASS}>{tByLang('保費全部繳清', 'Policy fully paid', 'この保険は払込完了')}</span></div>
                         )}
-                        {isHealthInsurance && (
-                            isPolicyFullyPaid
-                                ? <div className="text-xs"><span className={PAID_OFF_BADGE_CLASS}>{tByLang('保費全部繳清', 'Policy fully paid', 'この保険は払込完了')}</span></div>
-                                : <div className="text-xs text-slate-500 font-bold">{tByLang(
-                                    `已繳 ${effectivePremiumPaidCount} ${item.insuranceEndDate ? `/ ${(totalBillingPeriods ?? '--').toString()}期` : '期'}`,
-                                    `Paid ${effectivePremiumPaidCount} ${item.insuranceEndDate ? `/ ${(totalBillingPeriods ?? '--').toString()} terms` : 'terms'}`,
-                                    `支払済 ${effectivePremiumPaidCount} ${item.insuranceEndDate ? `/ ${(totalBillingPeriods ?? '--').toString()}期` : '期'}`
-                                )}</div>
-                        )}
-                        {isHealthInsurance && item.insuranceEndDate && (
+                        {isInsuranceCategory && item.insuranceEndDate && (
                             <div className="text-[11px] text-slate-500 font-bold space-y-1">
                                 <div>{tByLang('保單生效日', 'Policy Effective Date', '保険開始日')}: {item.insuranceStartDate || '--'}</div>
                                 <div>{tByLang('保單終止日', 'Policy End Date', '保険終了日')}: {item.insuranceEndDate}</div>
@@ -1216,6 +1310,7 @@
         onInsuranceFundMoveRow,
         onInsuranceFundDuplicateRow,
         onInsuranceFundClearRows,
+        onInsuranceIncludeInTotalAssetsChange,
         fundCurrencyOptions,
         chartPalette,
         fundAccentColor,
@@ -1281,7 +1376,7 @@
                             <th className="px-6 py-3 text-right">{isInsuranceCategory ? ((isHealthInsuranceGroup || isLifeInsuranceGroup) ? translate('保費設定') : translate('已繳期數')) : isLiquidCategory ? translate('餘額') : isLiabilityCategory ? translate('利率 / 到期') : isReceivableCategory ? translate('到期 / 對象') : isFixedCategory ? translate('購入日 / 備註') : translate('現價 / 成本')}</th>
                             {isInsuranceCategory && (isHealthInsuranceGroup || isLifeInsuranceGroup) && <th className="px-6 py-3 text-right">{translate('已繳期數')}</th>}
                             {isInsuranceCategory && isInvestmentLinkedOnlyGroup && <th className="px-6 py-3 text-right">{tByLang('帳戶盈虧', 'Account P/L', '口座損益')}</th>}
-                            {isInsuranceCategory && <th className="px-6 py-3 text-right">{translate('保單價值')}</th>}
+                            {isInsuranceCategory && <th className="px-6 py-3 text-right">{tByLang('計入總資產', 'Included in Assets', '総資産に計上')}</th>}
                             {isInvestCategory && <th className="px-6 py-3 text-right">{translate('持倉盈虧')}</th>}
                             {isInvestCategory && <th className="px-6 py-3 text-right">{translate('績效')}</th>}
                         </tr>
@@ -1295,19 +1390,13 @@
                             const profitDisplay = fromHKD(toHKD(profitOrig, item.currency), displayCurrency);
                             const perf = costValOrig > 0 ? (profitOrig / costValOrig) * 100 : 0;
                             const premiumAmount = Number(item.premiumAmount || 0);
-                            const manualPremiumPaidCount = Number(item.premiumPaidCount || 0);
-                            const autoPremiumPaidCount = Number(insuranceAutoPaidCountByAssetId?.[item.id] || 0);
                             const premiumPaymentYearsRaw = Number(item.insurancePremiumPaymentYears || 0);
                             const premiumPaymentYears = Number.isFinite(premiumPaymentYearsRaw) && premiumPaymentYearsRaw > 0
                                 ? Math.floor(premiumPaymentYearsRaw)
                                 : 0;
-                            const premiumTermsPerYear = resolvePremiumTermsPerYear(item.premiumFrequency);
-                            const premiumTotalTermsRaw = Number(item.insurancePremiumTotalTerms || 0);
-                            const premiumTermCap = premiumTotalTermsRaw > 0
-                                ? Math.floor(premiumTotalTermsRaw)
-                                : (premiumPaymentYears > 0 ? premiumPaymentYears * premiumTermsPerYear : 0);
-                            const paidCountRaw = Math.max(manualPremiumPaidCount, autoPremiumPaidCount);
-                            const effectivePremiumPaidCount = premiumTermCap > 0 ? Math.min(paidCountRaw, premiumTermCap) : paidCountRaw;
+                            const premiumPaidPreview = insuranceSummaryApi().resolveDisplayedPremiumPaidCount(item);
+                            const effectivePremiumPaidCount = premiumPaidPreview.count;
+                            const premiumTermCap = premiumPaidPreview.termCap;
                             const isPolicyFullyPaid = premiumTermCap > 0 && effectivePremiumPaidCount >= premiumTermCap;
                             const hasPremiumPlan = premiumAmount > 0 && effectivePremiumPaidCount >= 0;
                             const premiumTotalOrig = premiumAmount * effectivePremiumPaidCount;
@@ -1806,39 +1895,15 @@
                                     )}
                                     {isInsuranceCategory && (
                                         <td className="px-6 py-4 text-right">
-                                            {isHealthInsurance || isLifeInsurance ? (
-                                                hasPremiumPlan ? (
-                                                    isInvestmentLinkedLifeSubtype ? (
-                                                        <>
-                                                            <div className="font-bold text-emerald-700">{formatAmount(investmentAccountBalanceDisplay)} <span className="text-[9px] text-emerald-500">{displayCurrency}</span></div>
-                                                            <div className="text-[10px] text-emerald-600">{fundBalanceByCurrencyText || '--'}</div>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <div className="font-bold text-emerald-700">{formatAmount(mktValDisplay)} <span className="text-[9px] text-emerald-500">{displayCurrency}</span></div>
-                                                            <div className="text-[10px] text-emerald-600">{formatAmount(mktValOrig)} {item.currency}</div>
-                                                            {isLifeInsurance && annualDistributionAmount > 0 && (
-                                                                <div className="text-[10px] text-indigo-600">
-                                                                    {tByLang(`派發 ${formatAmount(annualDistributionAmount)} /年 ·`, `Distribution ${formatAmount(annualDistributionAmount)} /yr ·`, `配当 ${formatAmount(annualDistributionAmount)} /年 ・`)}
-                                                                    {distributionMode === 'accumulate' ? tByLang(' 積存', ' Accum.', ' 積立') : tByLang(' 入帳', ' Cash', ' 入金')}
-                                                                    {distributionMode === 'accumulate' ? ` ${formatAmount(accumulationBalance)}` : ''}
-                                                                </div>
-                                                            )}
-                                                            {isLifeInsurance && totalDistributedAmount > 0 && <div className="text-[10px] text-emerald-600">{tByLang(`累計派發 ${formatAmount(totalDistributedAmount)} ${item.currency}`, `Total Distributed ${formatAmount(totalDistributedAmount)} ${item.currency}`, `累計配当 ${formatAmount(totalDistributedAmount)} ${item.currency}`)}</div>}
-                                                            {isLifeInsurance && partialWithdrawalStats.count > 0 && (
-                                                                <div className="text-[10px] text-rose-600">{tByLang(`部分提領 ${formatAmount(partialWithdrawalStats.totalAmount)} ${item.currency}（${partialWithdrawalStats.count} 次）`, `Partial Withdrawals ${formatAmount(partialWithdrawalStats.totalAmount)} ${item.currency} (${partialWithdrawalStats.count})`, `一部引き出し ${formatAmount(partialWithdrawalStats.totalAmount)} ${item.currency}（${partialWithdrawalStats.count}回）`)}</div>
-                                                            )}
-                                                        </>
-                                                    )
-                                                ) : (
-                                                    <div className="font-bold text-slate-400">--</div>
-                                                )
-                                            ) : (
-                                                <>
-                                                    <div className="font-bold text-slate-800">{formatAmount(mktValDisplay)} <span className="text-[9px] text-slate-400">{displayCurrency}</span></div>
-                                                    <div className="text-[10px] text-slate-400">{formatAmount(mktValOrig)} {item.currency}</div>
-                                                </>
-                                            )}
+                                            <InsurancePolicyFacts
+                                                item={item}
+                                                tByLang={tByLang}
+                                                formatAmount={formatAmount}
+                                                displayCurrency={displayCurrency}
+                                                toHKD={toHKD}
+                                                fromHKD={fromHKD}
+                                                compact
+                                            />
                                         </td>
                                     )}
                                     {isInvestCategory && (
@@ -1860,6 +1925,21 @@
                                         </td>
                                     )}
                                 </tr>
+                                {isInsuranceCategory && (
+                                    <tr className="bg-slate-50/40">
+                                        <td colSpan={insuranceColumnCount} className="px-6 py-3">
+                                            <InsurancePolicyFacts
+                                                item={item}
+                                                tByLang={tByLang}
+                                                formatAmount={formatAmount}
+                                                displayCurrency={displayCurrency}
+                                                toHKD={toHKD}
+                                                fromHKD={fromHKD}
+                                                onToggle={onInsuranceIncludeInTotalAssetsChange}
+                                            />
+                                        </td>
+                                    </tr>
+                                )}
                                 {isInvestmentLinkedLifeSubtype && (
                                     <tr className="bg-indigo-50/20">
                                         <td colSpan={insuranceColumnCount} className="px-6 py-3">
@@ -1920,6 +2000,7 @@
         onInsuranceFundMoveRow,
         onInsuranceFundDuplicateRow,
         onInsuranceFundClearRows,
+        onInsuranceIncludeInTotalAssetsChange,
         fundCurrencyOptions,
         chartPalette,
         fundAccentColor,
@@ -1934,7 +2015,7 @@
                     </div>
 
                     {accounts.map(({ accountName, items }) => {
-                        const accountTotalHKD = items.reduce((sum, item) => sum + toHKD(item.quantity * item.currentPrice, item.currency), 0);
+                        const accountTotalHKD = items.reduce((sum, item) => sum + toHKD(insuranceSummaryApi().getAssetIncludedValueOrig(item), item.currency), 0);
                         const accountTotalDisplay = fromHKD(accountTotalHKD, displayCurrency);
                         const isLiabilityCategory = Boolean(CATEGORIES[catKey].isNegative);
                         const isInvestCategory = catKey === 'INVEST';
@@ -1976,6 +2057,9 @@
                                     <div className="text-right flex items-center gap-3">
                                         <div>
                                             <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{translate('帳戶匯總')}</div>
+                                            {isInsuranceCategory && (
+                                                <div className="text-[10px] font-bold text-slate-400 normal-case tracking-normal">{tByLang('只計已納入總資產的保單', 'Included policies only', '総資産に含めた保険のみ')}</div>
+                                            )}
                                             <div className={`text-sm font-black ${isLiabilityCategory ? 'text-rose-500' : 'text-emerald-600'}`}>
                                                 {isLiabilityCategory ? '-' : ''}{formatAmount(Math.abs(accountTotalDisplay))} {displayCurrency}
                                             </div>
@@ -2023,6 +2107,7 @@
                                                     onInsuranceFundMoveRow={onInsuranceFundMoveRow}
                                                     onInsuranceFundDuplicateRow={onInsuranceFundDuplicateRow}
                                                     onInsuranceFundClearRows={onInsuranceFundClearRows}
+                                                    onInsuranceIncludeInTotalAssetsChange={onInsuranceIncludeInTotalAssetsChange}
                                                     fundCurrencyOptions={fundCurrencyOptions}
                                                     chartPalette={chartPalette}
                                                     fundAccentColor={fundAccentColor}
@@ -2053,6 +2138,7 @@
                                                     onInsuranceFundMoveRow={onInsuranceFundMoveRow}
                                                     onInsuranceFundDuplicateRow={onInsuranceFundDuplicateRow}
                                                     onInsuranceFundClearRows={onInsuranceFundClearRows}
+                                                    onInsuranceIncludeInTotalAssetsChange={onInsuranceIncludeInTotalAssetsChange}
                                                     fundCurrencyOptions={fundCurrencyOptions}
                                                     chartPalette={chartPalette}
                                                     fundAccentColor={fundAccentColor}

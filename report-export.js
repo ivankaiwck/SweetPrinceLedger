@@ -713,7 +713,12 @@
 
                 assetRows.forEach((item, index) => {
                     const row = document.createElement('tr');
-                    const marketValueOrig = Number(item.quantity || 0) * Number(item.currentPrice || 0);
+                    const inclusionApi = window.APP_INSURANCE_POLICY_SUMMARY;
+                    const marketValueOrig = inclusionApi
+                        ? inclusionApi.getAssetIncludedValueOrig(item)
+                        : (Number(item.quantity || 0) * Number(item.currentPrice || 0));
+                    const insuranceExcluded = item.category === 'INSURANCE' && inclusionApi && !inclusionApi.resolveInsuranceInclusion(item).included;
+                    const insuranceUnfilled = item.category === 'INSURANCE' && !insuranceExcluded && inclusionApi && !inclusionApi.resolveInsuranceValueBasis(item).filled;
                     const marketValueDisplay = fromHKD(toHKD(marketValueOrig, item.currency), displayCurrency);
                     const cells = [
                         String(startIndex + index + 1),
@@ -722,7 +727,11 @@
                         item.account || '',
                         item.name || '',
                         item.currency || '',
-                        `${formatAmount(marketValueDisplay)} ${displayCurrency}`
+                        insuranceExcluded
+                            ? tByLang('不計入', 'Excluded', '対象外')
+                            : (insuranceUnfilled
+                                ? tByLang('未填', 'Not filled', '未入力')
+                                : `${formatAmount(marketValueDisplay)} ${displayCurrency}`)
                     ];
                     cells.forEach((value, i) => {
                         const td = document.createElement('td');
