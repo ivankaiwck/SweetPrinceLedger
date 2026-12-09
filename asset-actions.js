@@ -460,36 +460,40 @@
             };
         }
 
+        const submissionData = {
+            ...(() => {
+                const {
+                    insurancePartialWithdrawalAmount,
+                    insurancePartialWithdrawalDate,
+                    insurancePartialWithdrawalAccountId,
+                    insurancePartialWithdrawalNote,
+                    insurancePartialWithdrawalEditCashflowId,
+                    ...persistedFormData
+                } = formData;
+                return persistedFormData;
+            })(),
+            name: resolvedName,
+            symbol: needsSymbol ? (formData.symbol || '').toUpperCase().trim() : '',
+            quantity,
+            costBasis,
+            currentPrice,
+            currency: baseCurrency,
+            ...fixedDepositPayload,
+            ...bankWealthPayload,
+            ...mortgagePayload,
+            ...loanPayload,
+            ...creditCardPayload,
+            ...payablePayload,
+            ...otherLiabilityPayload,
+            ...receivablePayload,
+            ...fixedPayload
+        };
+        if (submissionData.insuranceIncludeInTotalAssets !== 'yes' && submissionData.insuranceIncludeInTotalAssets !== 'no') {
+            delete submissionData.insuranceIncludeInTotalAssets;
+        }
         return {
             ok: true,
-            data: {
-                ...(() => {
-                    const {
-                        insurancePartialWithdrawalAmount,
-                        insurancePartialWithdrawalDate,
-                        insurancePartialWithdrawalAccountId,
-                        insurancePartialWithdrawalNote,
-                        insurancePartialWithdrawalEditCashflowId,
-                        ...persistedFormData
-                    } = formData;
-                    return persistedFormData;
-                })(),
-                name: resolvedName,
-                symbol: needsSymbol ? (formData.symbol || '').toUpperCase().trim() : '',
-                quantity,
-                costBasis,
-                currentPrice,
-                currency: baseCurrency,
-                ...fixedDepositPayload,
-                ...bankWealthPayload,
-                ...mortgagePayload,
-                ...loanPayload,
-                ...creditCardPayload,
-                ...payablePayload,
-                ...otherLiabilityPayload,
-                ...receivablePayload,
-                ...fixedPayload
-            }
+            data: submissionData
         };
     };
 

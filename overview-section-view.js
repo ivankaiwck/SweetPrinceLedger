@@ -19,6 +19,7 @@
         setSelectedMixCategory,
         selectedMixItemStyle,
         detailMix,
+        insuranceOverviewSplit,
         detailDonutCenterCardStyle,
         isPrivacyMode,
         togglePrivacyMode,
@@ -301,6 +302,70 @@
                                 )}
                             </div>
                         </details>
+                        {selectedMixCategory === 'INSURANCE' && insuranceOverviewSplit && (
+                            <div className="space-y-3">
+                                <div className="rounded-xl p-3 theme-summary-card" style={overviewPanelCardStyle}>
+                                    <div className="text-xs font-black theme-text-main mb-2">
+                                        {tByLang('計入總資產的保險', 'Insurance included in total assets', '総資産に含める保険')}
+                                        {' · '}
+                                        {formatAmount(insuranceOverviewSplit.includedTotal)} {displayCurrency}
+                                    </div>
+                                    <div className="space-y-2">
+                                        {insuranceOverviewSplit.included.length ? insuranceOverviewSplit.included.map(row => (
+                                            <div key={row.id} className="text-xs font-bold theme-text-sub">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <span className="theme-text-main">{row.name}</span>
+                                                    <span className="text-right">
+                                                        {row.filled
+                                                            ? `${formatAmount(row.amount)} ${displayCurrency}`
+                                                            : tByLang('未填', 'Not filled', '未入力')}
+                                                    </span>
+                                                </div>
+                                                <div className="text-[10px] mt-0.5">
+                                                    {row.subtype}
+                                                    {' · '}
+                                                    {tByLang('依據', 'Basis', '根拠')}：{window.APP_INSURANCE_POLICY_SUMMARY.describeInsuranceBasis(row.filled ? row.basisKey : 'unfilled', tByLang)}
+                                                    {row.explicit ? '' : tByLang(' · 預設計入', ' · Included by default', ' · 既定で含める')}
+                                                </div>
+                                            </div>
+                                        )) : (
+                                            <p className="text-xs font-bold theme-text-sub">{tByLang('沒有計入總資產的保單。', 'No policy is included in total assets.', '総資産に含める保険はありません。')}</p>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="rounded-xl p-3 theme-summary-card" style={overviewPanelCardStyle}>
+                                    <div className="text-xs font-black theme-text-main mb-2">
+                                        {tByLang('不計入、只作記錄', 'Recorded only, not in total assets', '記録のみ（総資産に含めない）')}
+                                        {' · '}
+                                        {tByLang(`${insuranceOverviewSplit.excluded.length} 張`, `${insuranceOverviewSplit.excluded.length} policies`, `${insuranceOverviewSplit.excluded.length}件`)}
+                                    </div>
+                                    <div className="space-y-2">
+                                        {insuranceOverviewSplit.excluded.length ? insuranceOverviewSplit.excluded.map(row => (
+                                            <div key={row.id} className="text-xs font-bold theme-text-sub">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <span className="theme-text-main">{row.name}</span>
+                                                    <span>{tByLang('不計入', 'Excluded', '対象外')}</span>
+                                                </div>
+                                                <div className="text-[10px] mt-0.5">
+                                                    {row.subtype}
+                                                    {' · '}
+                                                    {row.filled
+                                                        ? tByLang(
+                                                            `現金價值／保單價值 ${formatAmount(row.recordAmount)} ${displayCurrency}（不計入總資產）`,
+                                                            `Cash/policy value ${formatAmount(row.recordAmount)} ${displayCurrency} (not in total assets)`,
+                                                            `現金／保険価値 ${formatAmount(row.recordAmount)} ${displayCurrency}（総資産に含めない）`
+                                                        )
+                                                        : tByLang('現金價值未填', 'Cash value not filled', '現金価値は未入力')}
+                                                    {row.explicit ? tByLang(' · 已選擇', ' · Chosen', ' · 選択済み') : tByLang(' · 預設不計入', ' · Excluded by default', ' · 既定で除外')}
+                                                </div>
+                                            </div>
+                                        )) : (
+                                            <p className="text-xs font-bold theme-text-sub">{tByLang('沒有只作記錄的保單。', 'No policy is recorded outside total assets.', '記録のみの保険はありません。')}</p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

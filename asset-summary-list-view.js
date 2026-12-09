@@ -12,7 +12,7 @@
         <div className="space-y-6">
             {groupedAssets.map(({ categoryKey: catKey, accounts }) => {
                 const categoryTotalHKD = accounts.reduce((sum, account) => {
-                    const accountTotal = account.items.reduce((itemSum, item) => itemSum + toHKD(item.quantity * item.currentPrice, item.currency), 0);
+                    const accountTotal = account.items.reduce((itemSum, item) => itemSum + toHKD((window.APP_INSURANCE_POLICY_SUMMARY?.getAssetIncludedValueOrig || ((asset) => asset.quantity * asset.currentPrice))(item), item.currency), 0);
                     return sum + accountTotal;
                 }, 0);
                 const categoryTotalDisplay = fromHKD(categoryTotalHKD, displayCurrency);
@@ -31,7 +31,7 @@
                         </div>
                         <div className="divide-y divide-slate-100">
                             {accounts.map(({ accountName, items }) => {
-                                const accountTotalHKD = items.reduce((sum, item) => sum + toHKD(item.quantity * item.currentPrice, item.currency), 0);
+                                const accountTotalHKD = items.reduce((sum, item) => sum + toHKD((window.APP_INSURANCE_POLICY_SUMMARY?.getAssetIncludedValueOrig || ((asset) => asset.quantity * asset.currentPrice))(item), item.currency), 0);
                                 const accountTotalDisplay = fromHKD(accountTotalHKD, displayCurrency);
                                 return (
                                     <div key={accountName} className="px-6 py-3 flex items-center justify-between">

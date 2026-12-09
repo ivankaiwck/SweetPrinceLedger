@@ -187,57 +187,9 @@
             return acc;
         }, { market: 0, cost: 0, pnl: 0 });
 
-        const autoPremiumPaidCount = (() => {
-            if (!needsPremium) return 0;
-            const parseDate = (value) => {
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
-                const [year, month, day] = value.split('-').map(Number);
-                const parsed = new Date(year, month - 1, day);
-                if (parsed.getFullYear() !== year || parsed.getMonth() !== (month - 1) || parsed.getDate() !== day) return null;
-                return parsed;
-            };
-            const startDate = parseDate(formData.insuranceStartDate);
-            if (!startDate) return Number(formData.premiumPaidCount || 0) || 0;
-            const endDate = parseDate(formData.insuranceEndDate || '');
-            const today = new Date();
-            const upperBound = endDate && endDate.getTime() < today.getTime()
-                ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate())
-                : new Date(today.getFullYear(), today.getMonth(), today.getDate());
-            if (upperBound.getTime() < startDate.getTime()) return 0;
-
-            const paymentDayRaw = Number(formData.insurancePaymentDay);
-            const paymentDay = Number.isInteger(paymentDayRaw) && paymentDayRaw >= 1 && paymentDayRaw <= 31
-                ? paymentDayRaw
-                : startDate.getDate();
-            if (formData.premiumFrequency === 'single') {
-                return upperBound.getTime() >= startDate.getTime() ? 1 : 0;
-            }
-            const isYearly = formData.premiumFrequency === 'yearly';
-
-            let year = startDate.getFullYear();
-            let month = startDate.getMonth();
-            let day = Math.min(paymentDay, new Date(year, month + 1, 0).getDate());
-            let cursor = new Date(year, month, day);
-            if (cursor.getTime() < startDate.getTime()) {
-                if (isYearly) year += 1;
-                else month += 1;
-                day = Math.min(paymentDay, new Date(year, month + 1, 0).getDate());
-                cursor = new Date(year, month, day);
-            }
-
-            let count = 0;
-            const maxCycles = isYearly ? 400 : 4800;
-            for (let i = 0; i < maxCycles; i += 1) {
-                if (cursor.getTime() > upperBound.getTime()) break;
-                count += 1;
-                year = cursor.getFullYear() + (isYearly ? 1 : 0);
-                month = cursor.getMonth() + (isYearly ? 0 : 1);
-                day = Math.min(paymentDay, new Date(year, month + 1, 0).getDate());
-                cursor = new Date(year, month, day);
-            }
-            if (upperBound.getTime() >= startDate.getTime()) return Math.max(1, count);
-            return count;
-        })();
+        const premiumPaidPreview = window.APP_INSURANCE_POLICY_SUMMARY.resolveDisplayedPremiumPaidCount(formData);
+        const insuranceInclusionPreview = window.APP_INSURANCE_POLICY_SUMMARY.resolveInsuranceInclusion(formData);
+        const insuranceValueBasis = window.APP_INSURANCE_POLICY_SUMMARY.resolveInsuranceValueBasis(formData);
 
         const isSinglePremiumFrequency = formData.premiumFrequency === 'single';
         const premiumTermsPerYear = (formData.premiumFrequency === 'yearly' || isSinglePremiumFrequency) ? 1 : 12;
@@ -270,9 +222,7 @@
         const premiumTotalTerms = isSinglePremiumFrequency
             ? 1
             : (premiumPaymentYears > 0 ? premiumPaymentYears * premiumTermsPerYear : 0);
-        const effectivePremiumPaidCount = premiumTotalTerms > 0
-            ? Math.min(autoPremiumPaidCount, premiumTotalTerms)
-            : autoPremiumPaidCount;
+        const effectivePremiumPaidCount = premiumPaidPreview.count;
         const currentPolicyYear = effectivePremiumPaidCount > 0
             ? ((formData.premiumFrequency === 'yearly' || isSinglePremiumFrequency) ? effectivePremiumPaidCount : (Math.floor((effectivePremiumPaidCount - 1) / 12) + 1))
             : 0;
@@ -905,6 +855,46 @@
 
                         {needsPremium && (
                             <div className={`${MODAL_GROUP_CLASS} grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-4`}>
+                                <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <div className="text-[11px] font-black text-slate-700">
+                                                {tByLang('計入總資產', 'Include in total assets', '総資産に含める')}：{insuranceInclusionPreview.included ? tByLang('是', 'Yes', 'はい') : tByLang('否', 'No', 'いいえ')}
+                                            </div>
+                                            <div className="text-[10px] font-bold text-slate-400">
+                                                {insuranceInclusionPreview.explicit
+                                                    ? tByLang('已選擇。儲存這張保單時才會寫入。', 'Chosen. It is saved only when this policy is saved.', '選択済み。この保険を保存したときだけ書き込みます。')
+                                                    : (insuranceInclusionPreview.included
+                                                        ? tByLang('未儲存開關，預設計入。撥動後才會寫入你的選擇。', 'No saved switch yet. Included by default. Your choice is written only after you toggle it.', '未保存です。既定で含めます。切り替えたときだけ選択を保存します。')
+                                                        : tByLang('未儲存開關，保障型預設不計入。撥動後才會寫入你的選擇。', 'No saved switch yet. Protection policies are excluded by default. Your choice is written only after you toggle it.', '未保存です。保障型は既定で除外します。切り替えたときだけ選択を保存します。'))}
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => updateFormField('insuranceIncludeInTotalAssets')({ target: { value: insuranceInclusionPreview.included ? 'no' : 'yes' } })}
+                                            className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-black ring-1 ${insuranceInclusionPreview.included ? 'bg-white text-slate-600 ring-slate-200' : 'bg-emerald-50 text-emerald-700 ring-emerald-200'}`}
+                                        >
+                                            {insuranceInclusionPreview.included ? tByLang('改為不計入', 'Exclude', '除外する') : tByLang('改為計入', 'Include', '含める')}
+                                        </button>
+                                    </div>
+                                    <div className="text-[11px] font-bold text-slate-600">
+                                        {tByLang('計入金額', 'Included amount', '計上額')}：
+                                        {insuranceInclusionPreview.included
+                                            ? (insuranceValueBasis.filled
+                                                ? `${formatAmount(insuranceValueBasis.amount)} ${formData.currency}`
+                                                : tByLang('未填', 'Not filled', '未入力'))
+                                            : tByLang('不計入', 'Excluded', '対象外')}
+                                        {' · '}
+                                        {tByLang('依據', 'Basis', '根拠')}：{window.APP_INSURANCE_POLICY_SUMMARY.describeInsuranceBasis(insuranceInclusionPreview.included && insuranceValueBasis.filled ? insuranceValueBasis.basisKey : (insuranceInclusionPreview.included ? 'unfilled' : 'excluded'), tByLang)}
+                                    </div>
+                                    <div className="text-[10px] font-bold text-slate-400">
+                                        {tByLang('現金價值', 'Cash value', '現金価値')}：{insuranceValueBasis.cashValueFilled ? `${formatAmount(insuranceValueBasis.cashValueAmount)} ${formData.currency}` : tByLang('未填', 'Not filled', '未入力')}
+                                        {' · '}
+                                        {tByLang('退保價值', 'Surrender value', '解約返戻金')}：{tByLang('未填', 'Not filled', '未入力')}
+                                        {' · '}
+                                        {tByLang('保單價值', 'Policy value', '保険価値')}：{insuranceValueBasis.policyValueFilled ? `${formatAmount(insuranceValueBasis.policyValue)} ${formData.currency}` : tByLang('未填', 'Not filled', '未入力')}
+                                    </div>
+                                </div>
                                 <div className="space-y-1">
                                     <label className={FIELD_LABEL_CLASS}>{isLifeWealthInsuranceForm ? tByLang('主約每期保費', 'Base Premium per Term', '主契約の各期保険料') : translate('每期保費')}</label>
                                     {isLifeWealthInsuranceForm ? (
@@ -943,8 +933,17 @@
                                     </div>
                                 )}
                                 <div className="space-y-1">
-                                    <label className={FIELD_LABEL_CLASS}>{tByLang('已繳期數（自動）', 'Paid Terms (Auto)', '支払済期数（自動）')}</label>
+                                    <label className={FIELD_LABEL_CLASS}>{tByLang('已繳期數（按日期推算）', 'Paid Terms (by date)', '支払済期数（日付計算）')}</label>
                                     <div className={MODAL_OUTPUT_CLASS}>{effectivePremiumPaidCount}</div>
+                                    {premiumPaidPreview.differs && (
+                                        <div className="text-[10px] font-bold text-amber-700">
+                                            {tByLang(
+                                                `帳面已繳 ${premiumPaidPreview.storedCount} 期，這裡按日期顯示 ${premiumPaidPreview.count} 期。打開畫面不會改寫帳面。`,
+                                                `Saved paid terms: ${premiumPaidPreview.storedCount}. This shows the date-based count ${premiumPaidPreview.count}. Opening the form does not rewrite the saved value.`,
+                                                `保存済みは ${premiumPaidPreview.storedCount} 期、ここは日付計算の ${premiumPaidPreview.count} 期です。画面を開いただけでは保存値を書き換えません。`
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="space-y-1">
                                     <label className={FIELD_LABEL_CLASS}>{translate('已繳總保費')}</label>
@@ -964,6 +963,15 @@
                                         <div className="space-y-1">
                                             <label className={FIELD_LABEL_CLASS}>{translate('保額 (選填)')}</label>
                                             <input type="number" step="any" min="0" className={MODAL_INPUT_CLASS} value={formData.insuranceCoverageAmount || ''} onChange={updateFormField('insuranceCoverageAmount')} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className={FIELD_LABEL_CLASS}>{translate('保證現金價值 (選填)')}</label>
+                                            <input type="number" step="any" min="0" className={MODAL_INPUT_CLASS} value={formData.insuranceGuaranteedCashValue || ''} onChange={updateFormField('insuranceGuaranteedCashValue')} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className={FIELD_LABEL_CLASS}>{translate('非保證現金價值 (選填)')}</label>
+                                            <input type="number" step="any" min="0" className={MODAL_INPUT_CLASS} value={formData.insuranceNonGuaranteedCashValue || ''} onChange={updateFormField('insuranceNonGuaranteedCashValue')} />
+                                            <div className="text-[10px] text-slate-400 font-bold">{tByLang('計入總資產只用現金價值。未填就顯示未填，不會用已繳保費或保額代替。', 'Only cash value is included in total assets. If it is blank, the screen shows Not filled and does not substitute paid premium or coverage.', '総資産には現金価値だけを使います。未入力なら未入力と表示し、払込保険料や保険金額では代替しません。')}</div>
                                         </div>
                                         <div className="space-y-1">
                                             <label className={FIELD_LABEL_CLASS}>{translate('受益人 (選填)')}</label>
@@ -1169,7 +1177,7 @@
                                                 <div className="space-y-1">
                                                     <label className={FIELD_LABEL_CLASS}>{translate('保單價值 (選填)')}</label>
                                                     <input type="number" step="any" min="0" className={MODAL_INPUT_CLASS} value={formData.insurancePolicyValue || ''} onChange={updateFormField('insurancePolicyValue')} />
-                                                    <div className="text-[10px] text-slate-400 font-bold">{tByLang('建議先填總保單價值；若要更精細可在下方進階欄位填保證/非保證', 'Use total policy value first; add guaranteed/non-guaranteed values in Advanced only when needed', 'まず保険価値合計を入力し、必要時のみ詳細欄で保証/非保証を入力')}</div>
+                                                    <div className="text-[10px] text-slate-400 font-bold">{tByLang('保單價值和現金價值是不同欄位。計入總資產優先用保證／非保證現金價值；兩邊都未填才用保單價值，不會用已繳保費。', 'Policy value and cash value are different fields. Total assets use guaranteed/non-guaranteed cash value first, and policy value only when both cash values are blank. Paid premium is not used.', '保険価値と現金価値は別項目です。総資産は保証／非保証現金価値を優先し、両方未入力のときだけ保険価値を使います。払込保険料は使いません。')}</div>
                                                 </div>
                                             </>
                                         )}
